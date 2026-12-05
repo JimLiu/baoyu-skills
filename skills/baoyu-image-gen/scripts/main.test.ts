@@ -125,6 +125,23 @@ test("parseArgs falls back to positional prompt and rejects invalid provider", (
   );
 });
 
+test("parseArgs parses --output-format and --background with valid values", () => {
+  const args = parseArgs(["--output-format", "webp", "--background", "transparent"]);
+  assert.equal(args.outputFormat, "webp");
+  assert.equal(args.background, "transparent");
+});
+
+test("parseArgs rejects invalid --output-format and --background values", () => {
+  assert.throws(
+    () => parseArgs(["--output-format", "gif"]),
+    /Invalid output-format/,
+  );
+  assert.throws(
+    () => parseArgs(["--background", "clear"]),
+    /Invalid background/,
+  );
+});
+
 test("validateReferenceImages can skip remote URLs for providers that support them", async () => {
   await validateReferenceImages(["https://example.com/ref.png"], { allowRemoteUrls: true });
 

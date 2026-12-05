@@ -26,6 +26,7 @@ export type ImageApiRequestBody = {
   resolution?: string;
   n?: number;
   input_references?: ImageApiInputReference[];
+  output_format?: string;
   background?: string;
 };
 
@@ -52,6 +53,13 @@ export function getImagesEndpoint(): string {
     "",
   );
   return base.endsWith("/images") ? base : `${base}/images`;
+}
+
+export function getDefaultOutputExtension(_model: string, args: CliArgs): string | undefined {
+  if (args.outputFormat === "png") return ".png";
+  if (args.outputFormat === "jpeg") return ".jpg";
+  if (args.outputFormat === "webp") return ".webp";
+  return undefined;
 }
 
 function getHeaders(apiKey: string): Record<string, string> {
@@ -221,6 +229,42 @@ async function buildImagesRequestBody(
     body.resolution = imageSize;
   } else if (imageSize) {
     console.error(`${model} does not support resolution, ignoring size hint ${imageSize}.`);
+  }
+
+  if (args.outputFormat) {
+    const cap = params.output_format;
+    if (!cap || cap.type !== "enum") {
+      throw new Error(
+        `Invalid output-format ${args.outputFormat} for ${model}. This model does not accept output-format.`,
+      );
+    }
+    if (!cap.values.includes(args.outputFormat)) {
+      throw new Error(
+        `Invalid output-format ${args.outputFormat} for ${model}. Supported: ${cap.values.join(", ")}.`,
+      );
+    }
+    body.output_format = args.outputFormat;
+  }
+
+  if (args.background) {
+    const cap = params.background;
+    if (!cap || cap.type !== "enum") {
+      throw new Error(
+        `Invalid background ${args.background} for ${model}. This model does not accept background.`,
+      );
+    }
+    if (!cap.values.includes(args.background)) {
+      throw new Error(
+        `Invalid background ${args.background} for ${model}. Supported: ${cap.values.join(", ")}.`,
+      );
+    }
+    body.background = args.background;
+  }
+
+  if (body.background === "transparent" && body.output_format === "jpeg") {
+    throw new Error(
+      "Invalid background transparent with output-format jpeg. Transparent requires png or webp output.",
+    );
   }
 
   if (args.n > 1) {

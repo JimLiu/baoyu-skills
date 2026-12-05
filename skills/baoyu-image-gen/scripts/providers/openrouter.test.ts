@@ -8,6 +8,7 @@ import type { CliArgs } from "../types.ts";
 import {
   generateImage,
   getDefaultModel,
+  getDefaultOutputExtension,
   getImagesEndpoint,
   type ImageApiModel,
 } from "./openrouter.ts";
@@ -17,6 +18,8 @@ const GEMINI_MODEL = "google/gemini-3.1-flash-image";
 const FLUX_MODEL = "black-forest-labs/flux.2-pro";
 const MULTI_MODEL = "openai/gpt-image-2";
 const PLAIN_MODEL = "x/limited-resolution";
+const MUSE_MODEL = "meta/muse-image";
+const BOTH_MODEL = "x/format-background";
 
 const CATALOG: ImageApiModel[] = [
   {
@@ -44,6 +47,12 @@ const CATALOG: ImageApiModel[] = [
     },
   },
   {
+    id: MUSE_MODEL,
+    supported_parameters: {
+      output_format: { type: "enum", values: ["png", "jpeg", "webp"] },
+    },
+  },
+  {
     id: FLUX_MODEL,
     supported_parameters: {
       aspect_ratio: { type: "enum", values: ["1:1", "16:9", "9:16"] },
@@ -58,9 +67,18 @@ const CATALOG: ImageApiModel[] = [
     },
   },
   {
+    id: BOTH_MODEL,
+    supported_parameters: {
+      output_format: { type: "enum", values: ["png", "jpeg", "webp"] },
+      background: { type: "enum", values: ["opaque", "transparent"] },
+    },
+  },
+  {
     id: PLAIN_MODEL,
     supported_parameters: {
       resolution: { type: "enum", values: ["1K", "2K"] },
+      output_format: { type: "enum", values: ["png"] },
+      background: { type: "enum", values: ["opaque"] },
     },
   },
 ];
@@ -86,6 +104,8 @@ function makeArgs(overrides: Partial<CliArgs> = {}): CliArgs {
     imageSizeSource: null,
     imageApiDialect: null,
     responseFormat: null,
+    outputFormat: null,
+    background: null,
     referenceImages: [],
     n: 1,
     batchFile: null,
@@ -188,6 +208,13 @@ test("OpenRouter default model prefers the env override", (t) => {
 test("OpenRouter default model falls back to google/gemini-3.1-flash-image", (t) => {
   useEnv(t, { OPENROUTER_IMAGE_MODEL: null });
   assert.equal(getDefaultModel(), "google/gemini-3.1-flash-image");
+});
+
+test("OpenRouter default output extension follows --output-format", () => {
+  assert.equal(getDefaultOutputExtension(MUSE_MODEL, makeArgs({ outputFormat: "png" })), ".png");
+  assert.equal(getDefaultOutputExtension(MUSE_MODEL, makeArgs({ outputFormat: "jpeg" })), ".jpg");
+  assert.equal(getDefaultOutputExtension(MUSE_MODEL, makeArgs({ outputFormat: "webp" })), ".webp");
+  assert.equal(getDefaultOutputExtension(MUSE_MODEL, makeArgs()), undefined);
 });
 
 test("OpenRouter images endpoint defaults to the official API root", (t) => {
@@ -341,6 +368,28 @@ test("OpenRouter body sends response_format url only when requested", async (t) 
   assert.equal(bodies[1]!.response_format, undefined);
 });
 
+test("OpenRouter body sends output_format when the model declares it", async (t) => {
+  useOpenRouter(t);
+  const calls = mockCatalogAndGenerate(t);
+
+  await generateImage("hello", MUSE_MODEL, makeArgs({ outputFormat: "webp" }));
+
+  const body = postCalls(calls)[0]!.body!;
+  assert.equal(body.output_format, "webp");
+  assert.deepEqual(Object.keys(body).sort(), ["model", "output_format", "prompt"]);
+});
+
+test("OpenRouter body sends background when the model declares it", async (t) => {
+  useOpenRouter(t);
+  const calls = mockCatalogAndGenerate(t);
+
+  await generateImage("hello", MAI_MODEL, makeArgs({ background: "transparent" }));
+
+  const body = postCalls(calls)[0]!.body!;
+  assert.equal(body.background, "transparent");
+  assert.deepEqual(Object.keys(body).sort(), ["background", "model", "prompt"]);
+});
+
 test("OpenRouter guards reject --n above one even when the model cap allows it", async (t) => {
   useOpenRouter(t);
   const calls = mockCatalogAndGenerate(t);
@@ -404,6 +453,76 @@ test("OpenRouter guards reject resolutions outside the model enum before any pai
   assert.match(
     err.message,
     /^Invalid resolution 4K for x\/limited-resolution\. Supported: 1K, 2K\./,
+  );
+  assert.equal(postCalls(calls).length, 0);
+});
+
+test("OpenRouter guards reject output-format for models without the param", async (t) => {
+  useOpenRouter(t);
+  const calls = mockCatalogAndGenerate(t);
+
+  const err = await captureError(() =>
+    generateImage("hello", MAI_MODEL, makeArgs({ outputFormat: "png" })),
+  );
+  assert.match(
+    err.message,
+    /^Invalid output-format png for microsoft\/mai-image-2\.7-flash\. This model does not accept output-format\.$/,
+  );
+  assert.equal(postCalls(calls).length, 0);
+});
+
+test("OpenRouter guards reject background for models without the param", async (t) => {
+  useOpenRouter(t);
+  const calls = mockCatalogAndGenerate(t);
+
+  const err = await captureError(() =>
+    generateImage("hello", MUSE_MODEL, makeArgs({ background: "opaque" })),
+  );
+  assert.match(
+    err.message,
+    /^Invalid background opaque for meta\/muse-image\. This model does not accept background\.$/,
+  );
+  assert.equal(postCalls(calls).length, 0);
+});
+
+test("OpenRouter guards reject output-format values outside the model enum", async (t) => {
+  useOpenRouter(t);
+  const calls = mockCatalogAndGenerate(t);
+
+  const err = await captureError(() =>
+    generateImage("hello", PLAIN_MODEL, makeArgs({ outputFormat: "webp" })),
+  );
+  assert.match(
+    err.message,
+    /^Invalid output-format webp for x\/limited-resolution\. Supported: png\.$/,
+  );
+  assert.equal(postCalls(calls).length, 0);
+});
+
+test("OpenRouter guards reject background values outside the model enum", async (t) => {
+  useOpenRouter(t);
+  const calls = mockCatalogAndGenerate(t);
+
+  const err = await captureError(() =>
+    generateImage("hello", PLAIN_MODEL, makeArgs({ background: "transparent" })),
+  );
+  assert.match(
+    err.message,
+    /^Invalid background transparent for x\/limited-resolution\. Supported: opaque\.$/,
+  );
+  assert.equal(postCalls(calls).length, 0);
+});
+
+test("OpenRouter guards reject transparent background with jpeg output before any paid call", async (t) => {
+  useOpenRouter(t);
+  const calls = mockCatalogAndGenerate(t);
+
+  const err = await captureError(() =>
+    generateImage("hello", BOTH_MODEL, makeArgs({ outputFormat: "jpeg", background: "transparent" })),
+  );
+  assert.match(
+    err.message,
+    /^Invalid background transparent with output-format jpeg\. Transparent requires png or webp output\.$/,
   );
   assert.equal(postCalls(calls).length, 0);
 });
