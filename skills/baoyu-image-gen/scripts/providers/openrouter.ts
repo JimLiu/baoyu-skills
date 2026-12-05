@@ -3,87 +3,55 @@ import { readFile } from "node:fs/promises";
 import type { CliArgs } from "../types";
 
 const DEFAULT_MODEL = "google/gemini-3.1-flash-image";
-const COMMON_ASPECT_RATIOS = [
-  "1:1",
-  "2:3",
-  "3:2",
-  "3:4",
-  "4:3",
-  "4:5",
-  "5:4",
-  "9:16",
-  "16:9",
-  "21:9",
-];
-const GEMINI_EXTENDED_ASPECT_RATIOS = ["1:4", "4:1", "1:8", "8:1"];
 
-type OpenRouterImageEntry = {
-  image_url?: string | { url?: string | null } | null;
-  imageUrl?: string | { url?: string | null } | null;
+export type ImageApiParam =
+  | { type: "enum"; values: string[] }
+  | { type: "range"; min: number; max: number };
+
+export type ImageApiModel = {
+  id: string;
+  supported_parameters?: Record<string, ImageApiParam>;
 };
 
-type OpenRouterMessagePart = {
-  type?: string;
-  text?: string;
-  image_url?: string | { url?: string | null } | null;
-  imageUrl?: string | { url?: string | null } | null;
+type ImageApiInputReference = {
+  type: "image_url";
+  image_url: { url: string };
 };
 
-type OpenRouterResponse = {
-  choices?: Array<{
-    finish_reason?: string | null;
-    native_finish_reason?: string | null;
-    message?: {
-      images?: OpenRouterImageEntry[];
-      content?: string | OpenRouterMessagePart[] | null;
-    };
-  }>;
+export type ImageApiRequestBody = {
+  model: string;
+  prompt: string;
+  response_format?: "url" | "b64_json";
+  aspect_ratio?: string;
+  resolution?: string;
+  n?: number;
+  input_references?: ImageApiInputReference[];
+  background?: string;
 };
+
+export type ImageApiResponse = {
+  created?: number;
+  data?: Array<{ url?: string; b64_json?: string; media_type?: string }>;
+  expires_at?: number | null;
+  usage?: { cost?: number };
+};
+
+let imagesModels: ImageApiModel[] | null = null;
 
 export function getDefaultModel(): string {
   return process.env.OPENROUTER_IMAGE_MODEL || DEFAULT_MODEL;
-}
-
-function normalizeModelId(model: string): string {
-  return model.trim().toLowerCase().split(":")[0]!;
-}
-
-function isTextAndImageModel(model: string): boolean {
-  const normalized = normalizeModelId(model);
-  if (normalized === "openrouter/auto") {
-    return true;
-  }
-
-  if (normalized.startsWith("google/gemini-") && normalized.includes("image")) {
-    return true;
-  }
-
-  if (normalized.startsWith("openai/gpt-") && normalized.includes("image")) {
-    return true;
-  }
-
-  return false;
-}
-
-function getSupportedAspectRatios(model: string): Set<string> {
-  const normalized = normalizeModelId(model);
-  if (
-    normalized !== "google/gemini-3.1-flash-image" &&
-    normalized !== "google/gemini-3.1-flash-image-preview"
-  ) {
-    return new Set(COMMON_ASPECT_RATIOS);
-  }
-
-  return new Set([...COMMON_ASPECT_RATIOS, ...GEMINI_EXTENDED_ASPECT_RATIOS]);
 }
 
 function getApiKey(): string | null {
   return process.env.OPENROUTER_API_KEY || null;
 }
 
-function getBaseUrl(): string {
-  const base = process.env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1";
-  return base.replace(/\/+$/g, "");
+export function getImagesEndpoint(): string {
+  const base = (process.env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1").replace(
+    /\/+$/g,
+    "",
+  );
+  return base.endsWith("/images") ? base : `${base}/images`;
 }
 
 function getHeaders(apiKey: string): Record<string, string> {
@@ -151,7 +119,7 @@ function inferImageSize(size: string | null): "1K" | "2K" | "4K" | null {
   return "4K";
 }
 
-export function getImageSize(args: CliArgs): "1K" | "2K" | "4K" | null {
+function getImageSize(args: CliArgs): "1K" | "2K" | "4K" | null {
   if (args.imageSize) return args.imageSize as "1K" | "2K" | "4K";
 
   const inferredFromSize = inferImageSize(args.size);
@@ -160,41 +128,6 @@ export function getImageSize(args: CliArgs): "1K" | "2K" | "4K" | null {
   if (args.quality === "normal") return "1K";
   if (args.quality === "2k") return "2K";
   return null;
-}
-
-export function getAspectRatio(model: string, args: CliArgs): string | null {
-  if (args.aspectRatio) return args.aspectRatio;
-
-  const inferred = inferAspectRatio(args.size);
-  if (!inferred || !getSupportedAspectRatios(model).has(inferred)) {
-    return null;
-  }
-
-  return inferred;
-}
-
-function getModalities(model: string): string[] {
-  return isTextAndImageModel(model) ? ["image", "text"] : ["image"];
-}
-
-export function validateArgs(model: string, args: CliArgs): void {
-  const requestedAspectRatio = args.aspectRatio || inferAspectRatio(args.size);
-  if (!requestedAspectRatio) {
-    return;
-  }
-
-  const supported = getSupportedAspectRatios(model);
-  if (supported.has(requestedAspectRatio)) {
-    return;
-  }
-
-  const requestedValue = args.aspectRatio
-    ? `aspect ratio ${requestedAspectRatio}`
-    : `size ${args.size} (aspect ratio ${requestedAspectRatio})`;
-
-  throw new Error(
-    `OpenRouter model ${model} does not support ${requestedValue}. Supported values: ${Array.from(supported).join(", ")}`
-  );
 }
 
 function getMimeType(filename: string): string {
@@ -208,33 +141,6 @@ function getMimeType(filename: string): string {
 async function readImageAsDataUrl(filePath: string): Promise<string> {
   const bytes = await readFile(filePath);
   return `data:${getMimeType(filePath)};base64,${bytes.toString("base64")}`;
-}
-
-export function buildContent(
-  prompt: string,
-  referenceImages: string[],
-): string | Array<Record<string, unknown>> {
-  if (referenceImages.length === 0) {
-    return prompt;
-  }
-
-  const content: Array<Record<string, unknown>> = [{ type: "text", text: prompt }];
-
-  for (const imageUrl of referenceImages) {
-    content.push({
-      type: "image_url",
-      image_url: { url: imageUrl },
-    });
-  }
-
-  return content;
-}
-
-function extractImageUrl(entry: OpenRouterImageEntry | OpenRouterMessagePart): string | null {
-  const value = entry.image_url ?? entry.imageUrl;
-  if (!value) return null;
-  if (typeof value === "string") return value;
-  return value.url ?? null;
 }
 
 function decodeDataUrl(value: string): Uint8Array | null {
@@ -259,106 +165,105 @@ async function downloadImage(value: string): Promise<Uint8Array> {
   return Uint8Array.from(Buffer.from(value, "base64"));
 }
 
-export async function extractImageFromResponse(result: OpenRouterResponse): Promise<Uint8Array> {
-  const choice = result.choices?.[0];
-  const message = choice?.message;
+async function loadImagesModels(
+  endpoint: string,
+  headers: Record<string, string>,
+): Promise<ImageApiModel[]> {
+  if (imagesModels) return imagesModels;
 
-  for (const image of message?.images ?? []) {
-    const imageUrl = extractImageUrl(image);
-    if (imageUrl) return downloadImage(imageUrl);
+  const response = await fetch(`${endpoint}/models`, { method: "GET", headers });
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`OpenRouter Image API error (${response.status}): ${errorText}`);
   }
 
-  if (Array.isArray(message?.content)) {
-    for (const item of message.content) {
-      const imageUrl = extractImageUrl(item);
-      if (imageUrl) return downloadImage(imageUrl);
-
-      if (item.type === "text" && item.text) {
-        const inline = decodeDataUrl(item.text);
-        if (inline) return inline;
-      }
-    }
-  } else if (typeof message?.content === "string") {
-    const inline = decodeDataUrl(message.content);
-    if (inline) return inline;
+  const parsed = (await response.json()) as { data?: ImageApiModel[] };
+  if (!Array.isArray(parsed.data)) {
+    throw new Error("Invalid OpenRouter Image API models response: expected a data array");
   }
 
-  const finishReason =
-    choice?.native_finish_reason || choice?.finish_reason || "unknown";
-  throw new Error(
-    `No image in OpenRouter response (finish_reason=${finishReason})`,
-  );
+  imagesModels = parsed.data;
+  return imagesModels;
 }
 
-export function buildRequestBody(
+async function buildImagesRequestBody(
   prompt: string,
   model: string,
   args: CliArgs,
-  referenceImages: string[],
-): Record<string, unknown> {
-  validateArgs(model, args);
+  caps: ImageApiModel,
+): Promise<ImageApiRequestBody> {
+  const params = caps.supported_parameters ?? {};
+  const body: ImageApiRequestBody = { model, prompt };
 
-  const imageConfig: Record<string, string> = {};
+  if (args.responseFormat === "url") {
+    body.response_format = "url";
+  }
+
+  const aspectRatio = args.aspectRatio ?? inferAspectRatio(args.size);
+  if (aspectRatio && params.aspect_ratio) {
+    const cap = params.aspect_ratio;
+    if (cap.type === "enum" && !cap.values.includes(aspectRatio)) {
+      throw new Error(
+        `Invalid aspect ratio ${aspectRatio} for ${model}. Supported: ${cap.values.join(", ")}.`,
+      );
+    }
+    body.aspect_ratio = aspectRatio;
+  }
 
   const imageSize = getImageSize(args);
-  if (imageSize) {
-    imageConfig.image_size = imageSize;
+  if (imageSize && params.resolution) {
+    const cap = params.resolution;
+    if (cap.type === "enum" && !cap.values.includes(imageSize)) {
+      throw new Error(
+        `Invalid resolution ${imageSize} for ${model}. Supported: ${cap.values.join(", ")}.`,
+      );
+    }
+    body.resolution = imageSize;
+  } else if (imageSize) {
+    console.error(`${model} does not support resolution, ignoring size hint ${imageSize}.`);
   }
 
-  const aspectRatio = getAspectRatio(model, args);
-  if (aspectRatio) {
-    imageConfig.aspect_ratio = aspectRatio;
+  if (args.n > 1) {
+    const cap = params.n;
+    const max = cap?.type === "range" ? cap.max : 1;
+    if (args.n > max) {
+      throw new Error(`Invalid --n value ${args.n} for ${model}. Supports at most ${max}.`);
+    }
+    body.n = args.n;
   }
 
-  const body: Record<string, unknown> = {
-    messages: [
-      {
-        role: "user",
-        content: buildContent(prompt, referenceImages),
-      },
-    ],
-    modalities: getModalities(model),
-    stream: false,
-  };
-
-  if (Object.keys(imageConfig).length > 0) {
-    body.image_config = imageConfig;
-    body.provider = {
-      require_parameters: true,
-    };
+  if (args.referenceImages.length > 0) {
+    const cap = params.input_references;
+    if (!cap || cap.type !== "range") {
+      throw new Error(
+        `Invalid reference image count for ${model}. This model does not accept input references.`,
+      );
+    }
+    if (args.referenceImages.length > cap.max) {
+      throw new Error(
+        `Invalid reference image count ${args.referenceImages.length} for ${model}. Supports at most ${cap.max}.`,
+      );
+    }
+    body.input_references = [];
+    for (const refPath of args.referenceImages) {
+      body.input_references.push({
+        type: "image_url",
+        image_url: { url: await readImageAsDataUrl(refPath) },
+      });
+    }
   }
 
   return body;
 }
 
-export async function generateImage(
-  prompt: string,
-  model: string,
-  args: CliArgs
+async function postImages(
+  endpoint: string,
+  headers: Record<string, string>,
+  body: ImageApiRequestBody,
 ): Promise<Uint8Array> {
-  const apiKey = getApiKey();
-  if (!apiKey) {
-    throw new Error("OPENROUTER_API_KEY is required. Get one at https://openrouter.ai/settings/keys");
-  }
-
-  const referenceImages: string[] = [];
-  for (const refPath of args.referenceImages) {
-    referenceImages.push(await readImageAsDataUrl(refPath));
-  }
-
-  const body = {
-    model,
-    ...buildRequestBody(prompt, model, args, referenceImages),
-  };
-
-  console.log(
-    `Generating image with OpenRouter (${model})...`,
-    (body.image_config as Record<string, string>),
-  );
-
-  const response = await fetch(`${getBaseUrl()}/chat/completions`, {
+  const response = await fetch(endpoint, {
     method: "POST",
-    headers: getHeaders(apiKey),
+    headers,
     body: JSON.stringify(body),
   });
 
@@ -367,6 +272,44 @@ export async function generateImage(
     throw new Error(`OpenRouter API error (${response.status}): ${errorText}`);
   }
 
-  const result = (await response.json()) as OpenRouterResponse;
-  return extractImageFromResponse(result);
+  const result = (await response.json()) as ImageApiResponse;
+  if (result.usage?.cost != null) {
+    console.error(`OpenRouter Image API cost: ${result.usage.cost}`);
+  }
+
+  const first = result.data?.[0];
+  if (first?.b64_json) {
+    return Uint8Array.from(Buffer.from(first.b64_json, "base64"));
+  }
+  if (first?.url) {
+    return downloadImage(first.url);
+  }
+  throw new Error("No image in OpenRouter Image API response");
+}
+
+export async function generateImage(
+  prompt: string,
+  model: string,
+  args: CliArgs,
+): Promise<Uint8Array> {
+  const apiKey = getApiKey();
+  if (!apiKey) {
+    throw new Error(
+      "OPENROUTER_API_KEY is required. Get one at https://openrouter.ai/settings/keys",
+    );
+  }
+
+  const endpoint = getImagesEndpoint();
+  const headers = getHeaders(apiKey);
+  const models = await loadImagesModels(endpoint, headers);
+  const caps = models.find((entry) => entry.id === model);
+
+  if (!caps) {
+    console.error(
+      `OpenRouter Image API catalog has no entry for ${model}, sending only model and prompt.`,
+    );
+    return postImages(endpoint, headers, { model, prompt });
+  }
+
+  return postImages(endpoint, headers, await buildImagesRequestBody(prompt, model, args, caps));
 }
