@@ -88,6 +88,8 @@ When a real person/character/object must be preserved from reference images:
 | `--quality normal\|2k` | Quality preset (default: `2k`) |
 | `--imageSize 1K\|2K\|4K` | Image size for Google/OpenRouter (default: from quality) |
 | `--imageApiDialect openai-native\|ratio-metadata` | OpenAI-compatible endpoint dialect — use `ratio-metadata` for gateways that expect aspect-ratio `size` plus `metadata.resolution` |
+| `--output-format png\|jpeg\|webp` | Output image format; OpenRouter models must declare `output_format` support, otherwise the flag is rejected |
+| `--background opaque\|transparent` | Background fill; OpenRouter models must declare `background` support, otherwise the flag is rejected |
 | `--ref <files...>` | Reference images. Supported by Google multimodal, OpenAI GPT Image edits, Azure OpenAI edits (PNG/JPG only), OpenRouter multimodal models, Replicate supported families, MiniMax subject-reference, Seedream 5.0/4.5/4.0, DashScope `wan2.7-image-pro`/`wan2.7-image`. Not supported by Jimeng, Seedream 3.0, SeedEdit 3.0, or any DashScope model outside the `wan2.7-image*` family |
 | `--n <count>` | Number of images. Replicate requires `--n 1` (single-output save semantics) |
 | `--json` | JSON output |
@@ -166,7 +168,7 @@ Read when the user picks that provider or asks for non-default behavior:
 | DashScope (Qwen-Image families, custom sizes) | `references/providers/dashscope.md` |
 | Z.AI (GLM-Image, cogview-4) | `references/providers/zai.md` |
 | MiniMax (image-01, subject-reference) | `references/providers/minimax.md` |
-| OpenRouter (multimodal models, `/chat/completions` flow) | `references/providers/openrouter.md` |
+| OpenRouter (dedicated Image API, per-model capabilities) | `references/providers/openrouter.md` |
 | Replicate (nano-banana, Seedream, Wan) | `references/providers/replicate.md` |
 | Codex CLI (wraps bundled `scripts/codex-imagegen/`; Codex login, no `OPENAI_API_KEY`) | `references/providers/codex-cli.md` |
 | Agnes (agnes-image-2.5-flash, reference-image support) | `references/providers/agnes.md` |

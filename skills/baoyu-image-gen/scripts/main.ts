@@ -88,6 +88,8 @@ Options:
   --imageSize 1K|2K|4K      Image size for Google/OpenRouter (default: from quality)
   --imageApiDialect <id>    OpenAI-compatible image dialect: openai-native|ratio-metadata
   --response-format file|url  Output mode: file (download image, default) or url (return URL text)
+  --output-format png|jpeg|webp  Output image format; OpenRouter models must declare output_format support
+  --background opaque|transparent  Background fill; OpenRouter models must declare background support
   --ref <files...>          Reference images (Google, OpenAI, Azure, OpenRouter, Replicate supported families, MiniMax, Seedream 4.0/4.5/5.0, or DashScope wan2.7-image*)
   --n <count>               Number of images for the current task (default: 1; Replicate currently requires 1)
   --json                    JSON output
@@ -183,6 +185,8 @@ export function parseArgs(argv: string[]): CliArgs {
     imageSizeSource: null,
     imageApiDialect: null,
     responseFormat: null,
+    outputFormat: null,
+    background: null,
     referenceImages: [],
     n: 1,
     batchFile: null,
@@ -327,6 +331,22 @@ export function parseArgs(argv: string[]): CliArgs {
       const v = argv[++i];
       if (v !== "file" && v !== "url") throw new Error(`Invalid response-format: ${v}`);
       out.responseFormat = v;
+      continue;
+    }
+
+    if (a === "--output-format") {
+      const v = argv[++i];
+      if (v !== "png" && v !== "jpeg" && v !== "webp") {
+        throw new Error(`Invalid output-format: ${v}`);
+      }
+      out.outputFormat = v;
+      continue;
+    }
+
+    if (a === "--background") {
+      const v = argv[++i];
+      if (v !== "opaque" && v !== "transparent") throw new Error(`Invalid background: ${v}`);
+      out.background = v;
       continue;
     }
 
