@@ -18,3 +18,6 @@ Use full OpenRouter model IDs:
 - `--imageSize` maps to `resolution` when the model supports it; models without it ignore the hint
 - `--size <WxH>` infers an aspect ratio, sent when the model supports it
 - `--n` above 1 is rejected before any paid call, because the CLI saves one image per task
+- `--output-format` maps to `output_format` and `--background` maps to `background`; each is sent only for models that declare it, and rejected client-side otherwise
+- `--background transparent` combined with `--output-format jpeg` is rejected before any paid call — transparent requires png or webp output
+- When `--output-format` is set, the default output file extension follows it (`.png`, `.jpg`, `.webp`)
