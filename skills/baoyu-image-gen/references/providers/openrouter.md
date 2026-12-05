@@ -12,7 +12,8 @@ Use full OpenRouter model IDs:
 
 ## Behavior Notes
 
-- OpenRouter image generation uses `/chat/completions`, not the OpenAI `/images` endpoints
-- `--ref` requires a multimodal model that supports both image input and image output
-- `--imageSize` maps to `imageGenerationOptions.size`
-- `--size <WxH>` is converted to the nearest supported OpenRouter size, and the aspect ratio is inferred when possible
+- OpenRouter image generation uses the dedicated Image API (`POST /api/v1/images`)
+- Per-model parameters come from `GET /api/v1/images/models`
+- `--ref` maps to `input_references`, capped at the model's per-model limit
+- `--imageSize` maps to `resolution` when the model supports it; models without it ignore the hint
+- `--size <WxH>` infers an aspect ratio, sent when the model supports it

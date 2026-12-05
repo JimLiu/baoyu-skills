@@ -166,7 +166,7 @@ Read when the user picks that provider or asks for non-default behavior:
 | DashScope (Qwen-Image families, custom sizes) | `references/providers/dashscope.md` |
 | Z.AI (GLM-Image, cogview-4) | `references/providers/zai.md` |
 | MiniMax (image-01, subject-reference) | `references/providers/minimax.md` |
-| OpenRouter (multimodal models, `/chat/completions` flow) | `references/providers/openrouter.md` |
+| OpenRouter (dedicated Image API, per-model capabilities) | `references/providers/openrouter.md` |
 | Replicate (nano-banana, Seedream, Wan) | `references/providers/replicate.md` |
 | Codex CLI (wraps bundled `scripts/codex-imagegen/`; Codex login, no `OPENAI_API_KEY`) | `references/providers/codex-cli.md` |
 | Agnes (agnes-image-2.5-flash, reference-image support) | `references/providers/agnes.md` |
