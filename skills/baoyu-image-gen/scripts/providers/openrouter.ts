@@ -224,12 +224,9 @@ async function buildImagesRequestBody(
   }
 
   if (args.n > 1) {
-    const cap = params.n;
-    const max = cap?.type === "range" ? cap.max : 1;
-    if (args.n > max) {
-      throw new Error(`Invalid --n value ${args.n} for ${model}. Supports at most ${max}.`);
-    }
-    body.n = args.n;
+    throw new Error(
+      `Invalid --n value ${args.n} for ${model}. This CLI saves one image per task, so --n must stay at 1.`,
+    );
   }
 
   if (args.referenceImages.length > 0) {

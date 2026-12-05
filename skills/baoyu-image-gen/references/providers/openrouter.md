@@ -17,3 +17,4 @@ Use full OpenRouter model IDs:
 - `--ref` maps to `input_references`, capped at the model's per-model limit
 - `--imageSize` maps to `resolution` when the model supports it; models without it ignore the hint
 - `--size <WxH>` infers an aspect ratio, sent when the model supports it
+- `--n` above 1 is rejected before any paid call, because the CLI saves one image per task
