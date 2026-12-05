@@ -54,7 +54,7 @@ const CATALOG: ImageApiModel[] = [
     id: MULTI_MODEL,
     supported_parameters: {
       aspect_ratio: { type: "enum", values: ["1:1"] },
-      n: { type: "range", min: 1, max: 4 },
+      n: { type: "range", min: 1, max: 10 },
     },
   },
   {
@@ -341,14 +341,13 @@ test("OpenRouter body sends response_format url only when requested", async (t) 
   assert.equal(bodies[1]!.response_format, undefined);
 });
 
-test("OpenRouter body sends n above one when the model cap allows it", async (t) => {
+test("OpenRouter guards reject --n above one even when the model cap allows it", async (t) => {
   useOpenRouter(t);
   const calls = mockCatalogAndGenerate(t);
 
-  await generateImage("a", MULTI_MODEL, makeArgs({ n: 2 }));
-
-  const body = postCalls(calls)[0]!.body!;
-  assert.equal(body.n, 2);
+  const err = await captureError(() => generateImage("a", MULTI_MODEL, makeArgs({ n: 2 })));
+  assert.match(err.message, /^Invalid --n value/);
+  assert.equal(postCalls(calls).length, 0);
 });
 
 test("OpenRouter body maps reference images into input_references data urls", async (t) => {
@@ -409,22 +408,23 @@ test("OpenRouter guards reject resolutions outside the model enum before any pai
   assert.equal(postCalls(calls).length, 0);
 });
 
-test("OpenRouter guards reject n values above the model cap before any paid call", async (t) => {
+test("OpenRouter guards reject n above one before any paid call", async (t) => {
   useOpenRouter(t);
   const calls = mockCatalogAndGenerate(t);
 
   const capped = await captureError(() => generateImage("hello", MAI_MODEL, makeArgs({ n: 2 })));
   assert.match(
     capped.message,
-    /^Invalid --n value 2 for microsoft\/mai-image-2\.7-flash\. Supports at most 1\./,
+    /^Invalid --n value 2 for microsoft\/mai-image-2\.7-flash\. This CLI saves one image per task, so --n must stay at 1\.$/,
   );
+  assert.equal(postCalls(calls).length, 0);
 
   const uncapped = await captureError(() =>
     generateImage("hello", PLAIN_MODEL, makeArgs({ n: 2 })),
   );
   assert.match(
     uncapped.message,
-    /^Invalid --n value 2 for x\/limited-resolution\. Supports at most 1\./,
+    /^Invalid --n value 2 for x\/limited-resolution\. This CLI saves one image per task, so --n must stay at 1\.$/,
   );
   assert.equal(postCalls(calls).length, 0);
 });
