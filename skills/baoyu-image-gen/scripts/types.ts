@@ -14,6 +14,8 @@ export type Provider =
 export type Quality = "normal" | "2k";
 export type OpenAIImageApiDialect = "openai-native" | "ratio-metadata";
 export type ResponseFormat = "file" | "url";
+export type OutputFormat = "png" | "jpeg" | "webp";
+export type Background = "opaque" | "transparent";
 
 export type CliArgs = {
   prompt: string | null;
@@ -29,6 +31,8 @@ export type CliArgs = {
   imageSizeSource?: "cli" | "task" | "config" | null;
   imageApiDialect: OpenAIImageApiDialect | null;
   responseFormat: ResponseFormat | null;
+  outputFormat: OutputFormat | null;
+  background: Background | null;
   referenceImages: string[];
   n: number;
   batchFile: string | null;
