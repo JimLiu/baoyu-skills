@@ -635,6 +635,7 @@ test("OpenRouter catalog id resolution follows the documented variant rule", () 
     [`${FREE_MODEL}:free`, `${FREE_MODEL}:free`],
     [`${FREE_MODEL}:free:nitro`, `${FREE_MODEL}:free`],
     [`${FREE_MODEL}:nitro:free`, `${FREE_MODEL}:free`],
+    [`${FREE_MODEL}:free:batch:nitro`, `${FREE_MODEL}:free:batch:nitro`],
   ] as const) {
     assert.equal(toCatalogModelId(model), expected);
   }
@@ -696,6 +697,20 @@ test("OpenRouter rejects an unlisted suffix instead of stripping it", async (t) 
 
   const err = await captureError(() => generateImage("hello", `${GEMINI_MODEL}:fast`, makeArgs()));
   assert.match(err.message, /^Invalid model google\/gemini-3\.1-flash-image:fast for OpenRouter\./);
+  assert.equal(postCalls(calls).length, 0);
+});
+
+test("OpenRouter rejects two catalog variants in one model id", async (t) => {
+  useOpenRouter(t);
+  const calls = mockCatalogAndGenerate(t);
+
+  const err = await captureError(() =>
+    generateImage("hello", `${FREE_MODEL}:free:batch:nitro`, makeArgs({ outputFormat: "png" })),
+  );
+  assert.match(
+    err.message,
+    /^Invalid model x\/free-model:free:batch:nitro for OpenRouter\. The Image API catalog does not list it\./,
+  );
   assert.equal(postCalls(calls).length, 0);
 });
 

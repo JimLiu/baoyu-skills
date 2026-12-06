@@ -60,7 +60,10 @@ export function toCatalogModelId(model: string): string {
   );
   if (!known) return model;
 
-  const catalogVariant = suffixes.find((suffix) => CATALOG_VARIANTS.has(suffix));
+  const catalogVariants = suffixes.filter((suffix) => CATALOG_VARIANTS.has(suffix));
+  if (catalogVariants.length > 1) return model;
+
+  const catalogVariant = catalogVariants[0];
   return catalogVariant ? `${base}:${catalogVariant}` : base;
 }
 
