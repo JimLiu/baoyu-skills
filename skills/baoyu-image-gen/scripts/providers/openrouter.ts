@@ -47,6 +47,23 @@ function getApiKey(): string | null {
   return process.env.OPENROUTER_API_KEY || null;
 }
 
+const CATALOG_VARIANTS = new Set(["free", "batch", "thinking", "extended"]);
+const ROUTING_VARIANTS = new Set(["nitro", "floor", "exacto", "online"]);
+
+export function toCatalogModelId(model: string): string {
+  const [base = model, ...suffixes] = model.split(":");
+
+  if (suffixes.length === 0) return base;
+
+  const known = suffixes.every(
+    (suffix) => CATALOG_VARIANTS.has(suffix) || ROUTING_VARIANTS.has(suffix),
+  );
+  if (!known) return model;
+
+  const catalogVariant = suffixes.find((suffix) => CATALOG_VARIANTS.has(suffix));
+  return catalogVariant ? `${base}:${catalogVariant}` : base;
+}
+
 export function getImagesEndpoint(): string {
   const base = (process.env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1").replace(
     /\/+$/g,
@@ -267,12 +284,6 @@ async function buildImagesRequestBody(
     );
   }
 
-  if (args.n > 1) {
-    throw new Error(
-      `Invalid --n value ${args.n} for ${model}. This CLI saves one image per task, so --n must stay at 1.`,
-    );
-  }
-
   if (args.referenceImages.length > 0) {
     const cap = params.input_references;
     if (!cap || cap.type !== "range") {
@@ -328,6 +339,16 @@ async function postImages(
   throw new Error("No image in OpenRouter Image API response");
 }
 
+function findCaps(models: ImageApiModel[], model: string): ImageApiModel | undefined {
+  const exact = models.find((entry) => entry.id === model);
+  if (exact) return exact;
+
+  const catalogId = toCatalogModelId(model);
+  if (catalogId === model) return undefined;
+
+  return models.find((entry) => entry.id === catalogId);
+}
+
 export async function generateImage(
   prompt: string,
   model: string,
@@ -340,16 +361,21 @@ export async function generateImage(
     );
   }
 
+  if (args.n > 1) {
+    throw new Error(
+      `Invalid --n value ${args.n} for ${model}. This CLI saves one image per task, so --n must stay at 1.`,
+    );
+  }
+
   const endpoint = getImagesEndpoint();
   const headers = getHeaders(apiKey);
   const models = await loadImagesModels(endpoint, headers);
-  const caps = models.find((entry) => entry.id === model);
+  const caps = findCaps(models, model);
 
   if (!caps) {
-    console.error(
-      `OpenRouter Image API catalog has no entry for ${model}, sending only model and prompt.`,
+    throw new Error(
+      `Invalid model ${model} for OpenRouter. The Image API catalog does not list it. See https://openrouter.ai/api/v1/images/models for supported ids.`,
     );
-    return postImages(endpoint, headers, { model, prompt });
   }
 
   return postImages(endpoint, headers, await buildImagesRequestBody(prompt, model, args, caps));

@@ -10,6 +10,7 @@ import {
   getDefaultModel,
   getDefaultOutputExtension,
   getImagesEndpoint,
+  toCatalogModelId,
   type ImageApiModel,
 } from "./openrouter.ts";
 
@@ -20,6 +21,7 @@ const MULTI_MODEL = "openai/gpt-image-2";
 const PLAIN_MODEL = "x/limited-resolution";
 const MUSE_MODEL = "meta/muse-image";
 const BOTH_MODEL = "x/format-background";
+const FREE_MODEL = "x/free-model";
 
 const CATALOG: ImageApiModel[] = [
   {
@@ -71,6 +73,12 @@ const CATALOG: ImageApiModel[] = [
     supported_parameters: {
       output_format: { type: "enum", values: ["png", "jpeg", "webp"] },
       background: { type: "enum", values: ["opaque", "transparent"] },
+    },
+  },
+  {
+    id: `${FREE_MODEL}:free`,
+    supported_parameters: {
+      aspect_ratio: { type: "enum", values: ["1:1", "16:9"] },
     },
   },
   {
@@ -618,14 +626,91 @@ test("OpenRouter generation rejects responses without any image payload", async 
   assert.match(err.message, /^No image in OpenRouter Image API response$/);
 });
 
-test("OpenRouter unknown model ids still post a minimal body", async (t) => {
+test("OpenRouter catalog id resolution follows the documented variant rule", () => {
+  for (const [model, expected] of [
+    [GEMINI_MODEL, GEMINI_MODEL],
+    [`${GEMINI_MODEL}:nitro`, GEMINI_MODEL],
+    [`${GEMINI_MODEL}:nitro:exacto`, GEMINI_MODEL],
+    [`${GEMINI_MODEL}:fast`, `${GEMINI_MODEL}:fast`],
+    [`${FREE_MODEL}:free`, `${FREE_MODEL}:free`],
+    [`${FREE_MODEL}:free:nitro`, `${FREE_MODEL}:free`],
+    [`${FREE_MODEL}:nitro:free`, `${FREE_MODEL}:free`],
+  ] as const) {
+    assert.equal(toCatalogModelId(model), expected);
+  }
+});
+
+test("OpenRouter rejects a model the catalog does not list", async (t) => {
   useOpenRouter(t);
   const calls = mockCatalogAndGenerate(t);
 
-  await generateImage("hello", "mystery/model", makeArgs({ aspectRatio: "16:9", quality: "2k", n: 2 }));
-  await generateImage("hello", "openrouter/auto", makeArgs({ quality: "2k" }));
+  const err = await captureError(() => generateImage("hello", "mystery/model", makeArgs()));
+  assert.match(
+    err.message,
+    /^Invalid model mystery\/model for OpenRouter\. The Image API catalog does not list it\./,
+  );
+  assert.equal(postCalls(calls).length, 0);
+});
+
+test("OpenRouter routing variants keep the base model capabilities", async (t) => {
+  useOpenRouter(t);
+  const calls = mockCatalogAndGenerate(t);
+
+  await generateImage("hello", `${GEMINI_MODEL}:nitro`, makeArgs({ aspectRatio: "16:9" }));
 
   const bodies = postCalls(calls).map((call) => call.body!);
-  assert.deepEqual(bodies[0]!, { model: "mystery/model", prompt: "hello" });
-  assert.deepEqual(bodies[1]!, { model: "openrouter/auto", prompt: "hello" });
+  assert.equal(bodies.length, 1);
+  assert.deepEqual(bodies[0]!, {
+    model: `${GEMINI_MODEL}:nitro`,
+    prompt: "hello",
+    aspect_ratio: "16:9",
+  });
+});
+
+test("OpenRouter keeps a catalog variant and drops routing variants", async (t) => {
+  useOpenRouter(t);
+  const calls = mockCatalogAndGenerate(t);
+
+  await generateImage("hello", `${FREE_MODEL}:free:floor`, makeArgs({ aspectRatio: "1:1" }));
+
+  const bodies = postCalls(calls).map((call) => call.body!);
+  assert.deepEqual(bodies[0]!, {
+    model: `${FREE_MODEL}:free:floor`,
+    prompt: "hello",
+    aspect_ratio: "1:1",
+  });
+});
+
+test("OpenRouter does not resolve a paid id when only a catalog variant exists", async (t) => {
+  useOpenRouter(t);
+  const calls = mockCatalogAndGenerate(t);
+
+  const err = await captureError(() => generateImage("hello", `${FREE_MODEL}:nitro`, makeArgs()));
+  assert.match(err.message, /^Invalid model x\/free-model:nitro for OpenRouter\./);
+  assert.equal(postCalls(calls).length, 0);
+});
+
+test("OpenRouter rejects an unlisted suffix instead of stripping it", async (t) => {
+  useOpenRouter(t);
+  const calls = mockCatalogAndGenerate(t);
+
+  const err = await captureError(() => generateImage("hello", `${GEMINI_MODEL}:fast`, makeArgs()));
+  assert.match(err.message, /^Invalid model google\/gemini-3\.1-flash-image:fast for OpenRouter\./);
+  assert.equal(postCalls(calls).length, 0);
+});
+
+test("OpenRouter rejects --n above one before fetching the catalog", async (t) => {
+  useOpenRouter(t);
+  const calls = mockFetch(t, () => {
+    throw new Error("unexpected network call");
+  });
+
+  const err = await captureError(() =>
+    generateImage("hello", `${GEMINI_MODEL}:nitro`, makeArgs({ n: 2 })),
+  );
+  assert.match(
+    err.message,
+    /^Invalid --n value 2 for google\/gemini-3\.1-flash-image:nitro\. This CLI saves one image per task, so --n must stay at 1\.$/,
+  );
+  assert.equal(calls.length, 0);
 });
