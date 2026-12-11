@@ -13,7 +13,6 @@ import {
   getDefaultProfileDir,
   launchChrome,
   openPageSession,
-  pasteFromClipboard,
   sleep,
   waitForChromeDebugPort,
 } from './x-utils.js';
@@ -612,12 +611,16 @@ export async function publishArticle(options: ArticleOptions): Promise<void> {
         }, { sessionId });
         await sleep(300);
 
-        // Paste image using paste script (activates Chrome, sends real keystroke)
+        // Paste via CDP into this tab; app-level Cmd+V can land in another Chrome window
         console.log(`[x-article] Pasting image...`);
-        if (pasteFromClipboard('Google Chrome', 5, 1000)) {
+        const pasteMods = process.platform === 'darwin' ? 4 : 2;
+        const pasted = await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86, modifiers: pasteMods, commands: ['paste'] }, { sessionId })
+          .then(() => cdp!.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86, modifiers: pasteMods }, { sessionId }))
+          .then(() => true, () => false);
+        if (pasted) {
           console.log(`[x-article] Image pasted: ${path.basename(img.localPath)}`);
         } else {
-          console.warn(`[x-article] Failed to paste image after retries`);
+          console.warn(`[x-article] Failed to paste image`);
         }
 
         // Verify image appeared in editor
@@ -683,6 +686,7 @@ export async function publishArticle(options: ArticleOptions): Promise<void> {
           console.warn(`[x-article]   Image count: expected ${expectedCount}, found ${actualCount}`);
         }
         console.warn('[x-article]   Please check the article before publishing.');
+        process.exitCode = 1;
       } else {
         console.log(`[x-article] ✓ Verification passed: ${actualCount} image(s), no remaining placeholders.`);
       }
